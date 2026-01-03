@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import os
 import json
+import urllib.request
+import urllib.error
 
 from flask import Blueprint, request, jsonify, current_app
 from typing import Any, Callable, Dict, Optional
+
+from routes_remotefs import _local_allowed_roots, _local_resolve
 
 
 # --- core.log helpers (never fail) ---
@@ -37,8 +41,55 @@ def _core_log(level: str, msg: str, **extra) -> None:
         pass
 
 
+def _apply_local_metadata_best_effort(dst_path: str, st0: os.stat_result | None) -> None:
+    if st0 is None:
+        return
+    try:
+        mode = int(getattr(st0, 'st_mode', 0) or 0) & 0o7777
+        if mode:
+            try:
+                os.chmod(dst_path, mode)
+            except Exception:
+                pass
+        try:
+            uid = int(getattr(st0, 'st_uid', -1))
+            gid = int(getattr(st0, 'st_gid', -1))
+            if uid >= 0 and gid >= 0:
+                os.chown(dst_path, uid, gid)
+        except Exception:
+            pass
+    except Exception:
+        return
 
-def error_response(message: str, status: int = 400, *, ok: bool | None = None) -> Any:
+
+def _download_to_file(url: str, tmp_path: str, max_bytes: int | None) -> int:
+    req = urllib.request.Request(url, headers={"User-Agent": "Xkeen-UI"})
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        status = getattr(resp, "status", None)
+        if isinstance(status, int) and status >= 400:
+            raise RuntimeError(f"http_{status}")
+        try:
+            length = resp.headers.get("Content-Length")
+            if length is not None and max_bytes is not None and int(length) > max_bytes:
+                raise RuntimeError("size_limit")
+        except ValueError:
+            pass
+
+        total = 0
+        with open(tmp_path, "wb") as f:
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if max_bytes is not None and total > max_bytes:
+                    raise RuntimeError("size_limit")
+                f.write(chunk)
+    return total
+
+
+
+def error_response(message: str, status: int = 400, *, ok: bool | None = None, **extra) -> Any:
     """Return a JSON error response for this blueprint.
 
     Mirrors ``app.api_error`` format: at least ``{"error": ...}``,
@@ -47,6 +98,8 @@ def error_response(message: str, status: int = 400, *, ok: bool | None = None) -
     payload: Dict[str, Any] = {"error": message}
     if ok is not None:
         payload["ok"] = ok
+    if extra:
+        payload.update(extra)
     return jsonify(payload), status
 
 
@@ -184,5 +237,81 @@ def create_routing_blueprint(
         _core_log("info", "routing.save", restarted=bool(restarted), restart_flag=bool(restart_flag), remote_addr=str(request.remote_addr or ""))
 
         return jsonify({"ok": True, "restarted": restarted}), 200
+
+    @bp.post("/api/routing/dat/update")
+    def api_update_dat() -> Any:
+        data = request.get_json(silent=True) or {}
+        path = str(data.get("path") or "").strip()
+        url = str(data.get("url") or "").strip()
+        kind = str(data.get("kind") or "").strip().lower()
+
+        if not path:
+            return error_response("path_required", 400, ok=False)
+        if not url:
+            return error_response("url_required", 400, ok=False)
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return error_response("bad_url", 400, ok=False)
+        if not path.lower().endswith(".dat"):
+            return error_response("path_must_end_with_dat", 400, ok=False)
+
+        try:
+            roots = _local_allowed_roots()
+            rp = _local_resolve(path, roots)
+        except PermissionError as e:
+            return error_response(str(e), 403, ok=False)
+
+        max_mb_raw = str(os.getenv("XKEEN_MAX_DAT_MB", "128") or "128").strip()
+        try:
+            max_mb = int(float(max_mb_raw))
+        except Exception:
+            max_mb = 128
+        max_bytes = None if max_mb <= 0 else max_mb * 1024 * 1024
+
+        parent = os.path.dirname(rp)
+        if parent and not os.path.isdir(parent):
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except Exception as e:
+                return error_response(f"mkdir_failed: {e}", 500, ok=False)
+
+        st0 = None
+        try:
+            if os.path.exists(rp):
+                st0 = os.stat(rp)
+        except Exception:
+            st0 = None
+
+        tmp_path = rp + ".tmp"
+        try:
+            size = _download_to_file(url, tmp_path, max_bytes)
+            os.replace(tmp_path, rp)
+            _apply_local_metadata_best_effort(rp, st0)
+        except RuntimeError as e:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+            msg = str(e) or ""
+            if msg == "size_limit":
+                return error_response("size_limit", 413, ok=False, max_mb=max_mb)
+            return error_response("download_failed", 400, ok=False, details=msg)
+        except (urllib.error.URLError, urllib.error.HTTPError) as e:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+            return error_response(f"download_failed: {e}", 400, ok=False)
+        except Exception as e:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+            return error_response(f"download_failed: {e}", 400, ok=False)
+
+        _core_log("info", "routing.dat_update", kind=kind, path=rp, url=url, size=size, remote_addr=str(request.remote_addr or ""))
+        return jsonify({"ok": True, "path": rp, "size": size}), 200
 
     return bp
