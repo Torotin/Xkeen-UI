@@ -633,6 +633,76 @@ def _apply_rule_group_filtering(content: str, enabled_ids: Sequence[str]) -> str
         result = header_comment + result
 
     return result
+
+
+def _ensure_leading_dash_for_yaml_block(yaml_block: str) -> str:
+    """Ensure a proxy YAML snippet starts with a list item dash."""
+    if not yaml_block:
+        return ""
+
+    text = yaml_block.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.splitlines()
+
+    # Trim leading/trailing blank lines.
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        return ""
+
+    def _first_content_index(items: List[str]) -> Optional[int]:
+        for idx, line in enumerate(items):
+            stripped = line.lstrip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            return idx
+        return None
+
+    content_idx = _first_content_index(lines)
+    if content_idx is None:
+        return ""
+
+    # Strip a "proxies:" header if user pasted it.
+    if re.match(r"^proxies\s*:\s*$", lines[content_idx].lstrip()):
+        lines = lines[:content_idx] + lines[content_idx + 1 :]
+        while content_idx < len(lines) and not lines[content_idx].strip():
+            lines.pop(content_idx)
+        content_idx = _first_content_index(lines)
+        if content_idx is None:
+            return ""
+
+    # Remove common leading indentation from meaningful lines.
+    min_indent: Optional[int] = None
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if min_indent is None or indent < min_indent:
+            min_indent = indent
+    if min_indent:
+        lines = [line[min_indent:] if len(line) >= min_indent else "" for line in lines]
+
+    content_idx = _first_content_index(lines)
+    if content_idx is None:
+        return ""
+
+    stripped = lines[content_idx].lstrip()
+    if stripped.startswith("-"):
+        # Fix "-name" -> "- name" for common typo.
+        if len(stripped) > 1 and not stripped[1].isspace():
+            indent = len(lines[content_idx]) - len(stripped)
+            lines[content_idx] = (" " * indent) + "- " + stripped[1:]
+        return "\n".join(lines)
+
+    indent = len(lines[content_idx]) - len(stripped)
+    lines[content_idx] = (" " * indent) + "- " + stripped
+    for i in range(content_idx + 1, len(lines)):
+        lines[i] = (" " * (indent + 2)) + lines[i]
+    return "\n".join(lines)
+
+
 def _insert_proxies_from_state(content: str, state: Dict[str, Any]) -> str:
     """Use parse_vless / parse_wireguard / raw YAML to inject proxies into config."""
     proxies = state.get("proxies") or []
