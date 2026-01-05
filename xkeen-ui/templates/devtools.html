@@ -22,8 +22,8 @@
   <script>
     window.XKeen = window.XKeen || {};
     window.XKeen.env = window.XKeen.env || {};
-    window.XKeen.env.panelSectionsWhitelist = {{ panel_sections_whitelist|tojson }};
-    window.XKeen.env.devtoolsSectionsWhitelist = {{ devtools_sections_whitelist|tojson }};
+    window.XKeen.env.panelSectionsWhitelist = JSON.parse('{{ panel_sections_whitelist|tojson }}');
+    window.XKeen.env.devtoolsSectionsWhitelist = JSON.parse('{{ devtools_sections_whitelist|tojson }}');
   </script>
   <script src="{{ url_for('static', filename='js/ui/sections.js', v='20260101c') }}"></script>
 

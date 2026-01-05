@@ -52,22 +52,9 @@
     datArrow: 'routing-dat-arrow',
     datRefresh: 'routing-dat-refresh-btn',
     datStatus: 'routing-dat-status',
-    datGeositeMeta: 'routing-dat-geosite-meta',
-    datGeoipMeta: 'routing-dat-geoip-meta',
-    datGeositeDir: 'routing-dat-geosite-dir',
-    datGeositeName: 'routing-dat-geosite-name',
-    datGeoipDir: 'routing-dat-geoip-dir',
-    datGeoipName: 'routing-dat-geoip-name',
-    datGeositeUrl: 'routing-dat-geosite-url',
-    datGeoipUrl: 'routing-dat-geoip-url',
-    datGeositeUpload: 'routing-dat-geosite-upload-btn',
-    datGeoipUpload: 'routing-dat-geoip-upload-btn',
-    datGeositeDownload: 'routing-dat-geosite-download-btn',
-    datGeoipDownload: 'routing-dat-geoip-download-btn',
-    datGeositeUpdate: 'routing-dat-geosite-update-btn',
-    datGeoipUpdate: 'routing-dat-geoip-update-btn',
-    datGeositeFile: 'routing-dat-geosite-file',
-    datGeoipFile: 'routing-dat-geoip-file',
+    datViewSelect: 'routing-dat-view-select',
+    datSelectedKind: 'routing-dat-selected-kind',
+    datSelectedMeta: 'routing-dat-selected-meta',
 
     // Collapse
     header: 'routing-header',
@@ -88,6 +75,13 @@
   let _routingRootHasKey = true;
   let _routingModelDirty = false;
   let _routingHelpWired = false;
+  let _dragRuleIndex = null;
+  let _dragPlaceholder = null;
+  let _dragOverCard = null;
+  let _dragOverPos = null;
+  let _rulePulseIndex = null;
+  let _openRuleSet = new Set();
+  let _ruleJsonEditIndex = null;
 
   function $(id) {
     return document.getElementById(id);
@@ -147,6 +141,12 @@
   const FIELD_HELP_MODAL_ID = 'xkeen-routing-field-help-modal';
   const FIELD_HELP_TITLE_ID = 'xkeen-routing-field-help-title';
   const FIELD_HELP_BODY_ID = 'xkeen-routing-field-help-body';
+  const RULE_JSON_MODAL_ID = 'xkeen-routing-rule-json-modal';
+  const RULE_JSON_TEXT_ID = 'xkeen-routing-rule-json-text';
+  const RULE_JSON_STATUS_ID = 'xkeen-routing-rule-json-status';
+  const RULE_JSON_SAVE_ID = 'xkeen-routing-rule-json-save-btn';
+  const RULE_JSON_CANCEL_ID = 'xkeen-routing-rule-json-cancel-btn';
+  const RULE_JSON_CLOSE_ID = 'xkeen-routing-rule-json-close-btn';
 
   const ROUTING_FIELD_DOCS = {
     domainStrategy: {
@@ -205,7 +205,7 @@
       items: [
         '"tcp"', '"udp"', '"tcp,udp"',
       ],
-      note: 'tcp,udp можно использовать как catch‑all в конце списка правил.',
+      note: 'tcp,udp можно использовать в качестве catch‑all в конце списка правил.',
     },
     sourceIP: {
       title: 'sourceIP',
@@ -422,9 +422,7 @@ function closeHelp() {
     function close() { closeFieldHelp(); }
     closeBtn.addEventListener('click', close);
     okBtn.addEventListener('click', close);
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) close();
-    });
+    // Close only via modal buttons.
 
     document.body.appendChild(modal);
     return modal;
@@ -482,6 +480,182 @@ function closeHelp() {
     if (!modal) return;
     modal.classList.add('hidden');
     try { document.body.classList.remove('modal-open'); } catch (e) {}
+  }
+
+  function ensureRuleJsonModal() {
+    let modal = document.getElementById(RULE_JSON_MODAL_ID);
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = RULE_JSON_MODAL_ID;
+    modal.className = 'modal hidden routing-json-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Routing rule JSON editor');
+
+    const content = document.createElement('div');
+    content.className = 'modal-content';
+    content.style.maxWidth = '820px';
+
+    const header = document.createElement('div');
+    header.className = 'modal-header';
+
+    const title = document.createElement('span');
+    title.className = 'modal-title';
+    title.textContent = 'Редактировать правило (JSON)';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.id = RULE_JSON_CLOSE_ID;
+    closeBtn.className = 'modal-close';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.textContent = '×';
+
+    header.appendChild(title);
+    header.appendChild(closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'modal-body routing-json-body';
+
+    const textarea = document.createElement('textarea');
+    textarea.id = RULE_JSON_TEXT_ID;
+    textarea.className = 'routing-json-textarea';
+    textarea.spellcheck = false;
+
+    const status = document.createElement('div');
+    status.id = RULE_JSON_STATUS_ID;
+    status.className = 'status routing-json-status';
+
+    body.appendChild(textarea);
+    body.appendChild(status);
+
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    actions.style.justifyContent = 'space-between';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.id = RULE_JSON_CANCEL_ID;
+    cancelBtn.className = 'btn-secondary';
+    cancelBtn.textContent = 'Отмена';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.id = RULE_JSON_SAVE_ID;
+    saveBtn.className = 'btn-primary';
+    saveBtn.textContent = 'Сохранить';
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+
+    content.appendChild(header);
+    content.appendChild(body);
+    content.appendChild(actions);
+    modal.appendChild(content);
+
+    function close() { closeRuleJsonEditor(); }
+    closeBtn.addEventListener('click', close);
+    cancelBtn.addEventListener('click', close);
+    saveBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      saveRuleJsonFromModal();
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    document.body.appendChild(modal);
+    return modal;
+  }
+
+  function setRuleJsonStatus(message, isError) {
+    const el = document.getElementById(RULE_JSON_STATUS_ID);
+    if (!el) return;
+    el.textContent = String(message || '');
+    el.style.color = isError ? '#fca5a5' : '';
+  }
+
+  function openRuleJsonEditor(rule, idx) {
+    const modal = ensureRuleJsonModal();
+    _ruleJsonEditIndex = idx;
+    const textarea = document.getElementById(RULE_JSON_TEXT_ID);
+    if (textarea) {
+      try {
+        textarea.value = JSON.stringify(rule || {}, null, 2);
+      } catch (e) {
+        textarea.value = String(rule || '');
+      }
+      textarea.scrollTop = 0;
+    }
+    setRuleJsonStatus('', false);
+    modal.classList.remove('hidden');
+    try {
+      if (window.XKeen && XKeen.ui && XKeen.ui.modal && typeof XKeen.ui.modal.syncBodyScrollLock === 'function') {
+        XKeen.ui.modal.syncBodyScrollLock();
+      } else {
+        document.body.classList.add('modal-open');
+      }
+    } catch (e) {}
+    if (textarea) {
+      setTimeout(() => { try { textarea.focus(); } catch (e) {} }, 0);
+    }
+  }
+
+  function closeRuleJsonEditor() {
+    const modal = document.getElementById(RULE_JSON_MODAL_ID);
+    if (!modal) return;
+    modal.classList.add('hidden');
+    _ruleJsonEditIndex = null;
+    try {
+      if (window.XKeen && XKeen.ui && XKeen.ui.modal && typeof XKeen.ui.modal.syncBodyScrollLock === 'function') {
+        XKeen.ui.modal.syncBodyScrollLock();
+      } else {
+        document.body.classList.remove('modal-open');
+      }
+    } catch (e) {}
+  }
+
+  function saveRuleJsonFromModal() {
+    const textarea = document.getElementById(RULE_JSON_TEXT_ID);
+    const raw = textarea ? String(textarea.value || '') : '';
+    let parsed = null;
+    try {
+      parsed = JSON.parse(stripJsonComments(raw));
+    } catch (e) {
+      setRuleJsonStatus('Ошибка JSON: ' + (e && e.message ? e.message : 'не удалось разобрать'), true);
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      setRuleJsonStatus('JSON должен быть объектом правила.', true);
+      return;
+    }
+
+    if (!_routingModel || !Array.isArray(_routingModel.rules)) {
+      const parsedRoot = ensureRoutingModel();
+      if (parsedRoot.error) {
+        setRuleJsonStatus('Не удалось прочитать routing JSON.', true);
+        return;
+      }
+    }
+
+    const idx = Number.isInteger(_ruleJsonEditIndex) ? _ruleJsonEditIndex : -1;
+    if (!_routingModel || !Array.isArray(_routingModel.rules) || idx < 0 || idx >= _routingModel.rules.length) {
+      setRuleJsonStatus('Правило не найдено.', true);
+      return;
+    }
+
+    const oldRule = _routingModel.rules[idx];
+    const wasOpen = _openRuleSet.has(oldRule);
+    if (wasOpen) _openRuleSet.delete(oldRule);
+    _routingModel.rules[idx] = parsed;
+    if (wasOpen) _openRuleSet.add(parsed);
+    markRoutingDirty(true);
+    closeRuleJsonEditor();
+    const scrollTop = window.scrollY || 0;
+    renderRules(true);
+    requestAnimationFrame(() => {
+      try { window.scrollTo(0, scrollTop); } catch (e) {}
+    });
   }
 
   function shouldAutoRestartAfterSave() {
@@ -1077,10 +1251,11 @@ function closeHelp() {
     text.textContent = labelText;
     wrap.appendChild(text);
     if (docKey) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
+      const btn = document.createElement('span');
       btn.className = 'routing-help-btn';
       btn.dataset.doc = docKey;
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('tabindex', '0');
       btn.setAttribute('aria-label', 'Описание: ' + labelText);
       btn.title = 'Описание: ' + labelText;
       btn.textContent = '?';
@@ -1097,6 +1272,34 @@ function closeHelp() {
     return label;
   }
 
+  function autoResizeTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    const value = String(ta.value || '');
+    const lines = value.split('\n').length;
+    let minHeight = 0;
+    try {
+      const cs = window.getComputedStyle(ta);
+      const toPx = (v) => {
+        const n = parseFloat(String(v || ''));
+        return Number.isFinite(n) ? n : 0;
+      };
+      let lineHeight = cs.lineHeight;
+      if (!lineHeight || lineHeight === 'normal') {
+        const fontSize = toPx(cs.fontSize) || 16;
+        lineHeight = fontSize * 1.2;
+      } else {
+        lineHeight = toPx(lineHeight);
+      }
+      const padding = toPx(cs.paddingTop) + toPx(cs.paddingBottom);
+      minHeight = lineHeight + padding;
+    } catch (e) {
+      minHeight = 42;
+    }
+    const targetHeight = lines <= 1 ? minHeight : ta.scrollHeight;
+    ta.style.height = Math.max(targetHeight, minHeight) + 'px';
+  }
+
   function createRuleTextarea(value, placeholder, onChange) {
     const ta = document.createElement('textarea');
     ta.className = 'routing-rule-textarea';
@@ -1104,7 +1307,11 @@ function closeHelp() {
     ta.spellcheck = false;
     if (placeholder) ta.placeholder = placeholder;
     ta.value = value || '';
-    ta.addEventListener('input', () => onChange(ta.value));
+    ta.addEventListener('input', () => {
+      autoResizeTextarea(ta);
+      onChange(ta.value);
+    });
+    requestAnimationFrame(() => autoResizeTextarea(ta));
     return ta;
   }
 
@@ -1147,44 +1354,78 @@ function closeHelp() {
     title.appendChild(idxEl);
     title.appendChild(outboundEl);
 
-    const meta = document.createElement('div');
-    meta.className = 'routing-rule-meta';
-
     const tagBadge = document.createElement('span');
-    tagBadge.className = 'routing-rule-badge is-tag routing-rule-tag-label';
+    tagBadge.className = 'routing-rule-badge is-tag routing-rule-tag-label routing-rule-tag-center';
     tagBadge.textContent = ruleTag || 'без тега';
-    meta.appendChild(tagBadge);
 
     main.appendChild(title);
-    main.appendChild(meta);
 
-    const actions = document.createElement('div');
-    actions.className = 'routing-rule-actions';
+    const topActions = document.createElement('div');
+    topActions.className = 'routing-rule-top-actions';
 
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'btn-secondary routing-rule-copy';
-    copyBtn.textContent = '📋 JSON';
-    copyBtn.title = 'Скопировать правило';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn-secondary routing-rule-edit';
+    editBtn.textContent = 'JSON‑редактор';
+    editBtn.title = 'Редактировать JSON';
 
     const deleteBtn = document.createElement('button');
     deleteBtn.type = 'button';
     deleteBtn.className = 'btn-secondary routing-rule-delete';
-    deleteBtn.textContent = '🗑';
+    deleteBtn.textContent = '🗑 Удалить';
     deleteBtn.title = 'Удалить правило';
+
+    topActions.appendChild(editBtn);
+    topActions.appendChild(deleteBtn);
 
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
-    toggleBtn.className = 'routing-rule-toggle';
-    toggleBtn.setAttribute('aria-expanded', 'false');
-    toggleBtn.textContent = 'Подробнее';
+    toggleBtn.className = 'btn-secondary routing-rule-toggle';
+    toggleBtn.textContent = 'Раскрыть правило';
+    toggleBtn.title = 'Развернуть или свернуть правило';
 
-    actions.appendChild(copyBtn);
-    actions.appendChild(deleteBtn);
-    actions.appendChild(toggleBtn);
+    const moveUpBtn = document.createElement('button');
+    moveUpBtn.type = 'button';
+    moveUpBtn.className = 'btn-secondary routing-rule-move';
+    moveUpBtn.textContent = '↑ Вверх';
+    moveUpBtn.title = 'Переместить вверх';
 
-    head.appendChild(main);
-    head.appendChild(actions);
+    const moveDownBtn = document.createElement('button');
+    moveDownBtn.type = 'button';
+    moveDownBtn.className = 'btn-secondary routing-rule-move';
+    moveDownBtn.textContent = '↓ Вниз';
+    moveDownBtn.title = 'Переместить вниз';
+
+    const headLeft = document.createElement('div');
+    headLeft.className = 'routing-rule-head-left';
+    const headCenter = document.createElement('div');
+    headCenter.className = 'routing-rule-head-center';
+    const headRight = document.createElement('div');
+    headRight.className = 'routing-rule-head-right';
+
+    const footer = document.createElement('div');
+    footer.className = 'routing-rule-footer';
+    const footerLeft = document.createElement('div');
+    footerLeft.className = 'routing-rule-footer-left';
+    const footerCenter = document.createElement('div');
+    footerCenter.className = 'routing-rule-footer-center';
+    const footerRight = document.createElement('div');
+    footerRight.className = 'routing-rule-footer-right';
+
+    footerLeft.appendChild(moveUpBtn);
+    footerLeft.appendChild(moveDownBtn);
+    footerCenter.appendChild(toggleBtn);
+    footer.appendChild(footerLeft);
+    footer.appendChild(footerCenter);
+    footer.appendChild(footerRight);
+
+    headLeft.appendChild(main);
+    headCenter.appendChild(tagBadge);
+    headRight.appendChild(topActions);
+
+    head.appendChild(headLeft);
+    head.appendChild(headCenter);
+    head.appendChild(headRight);
 
     const body = document.createElement('div');
     body.className = 'routing-rule-body';
@@ -1324,14 +1565,37 @@ function closeHelp() {
 
     card.appendChild(head);
     card.appendChild(body);
+    card.appendChild(footer);
 
     updateRuleSearch(card, rule);
 
     function setOpen(open) {
       card.dataset.open = open ? '1' : '0';
-      toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      toggleBtn.textContent = open ? 'Скрыть' : 'Подробнее';
+      if (open) _openRuleSet.add(rule);
+      else _openRuleSet.delete(rule);
+      toggleBtn.textContent = open ? 'Свернуть правило' : 'Раскрыть правило';
+      if (open) {
+        requestAnimationFrame(() => {
+          card.querySelectorAll('.routing-rule-textarea').forEach((ta) => autoResizeTextarea(ta));
+        });
+      }
     }
+
+    const totalRules = _routingModel && Array.isArray(_routingModel.rules) ? _routingModel.rules.length : 0;
+    moveUpBtn.disabled = idx <= 0;
+    moveDownBtn.disabled = totalRules ? idx >= totalRules - 1 : true;
+
+    moveUpBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      moveRuleToIndex(idx, idx - 1);
+    });
+
+    moveDownBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      moveRuleToIndex(idx, idx + 1);
+    });
 
     toggleBtn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -1339,31 +1603,114 @@ function closeHelp() {
       setOpen(card.dataset.open !== '1');
     });
 
-    copyBtn.addEventListener('click', (e) => {
+    editBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      try {
-        const text = JSON.stringify(rule || {}, null, 2);
-        copyText(text, 'Правило скопировано');
-      } catch (err) {
-        copyText(String(rule || ''), 'Правило скопировано');
-      }
+      openRuleJsonEditor(rule, idx);
     });
 
     deleteBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (!_routingModel || !Array.isArray(_routingModel.rules)) return;
+      _openRuleSet.delete(rule);
       _routingModel.rules.splice(idx, 1);
       markRoutingDirty(true);
       renderRules(true);
     });
 
-    card.addEventListener('click', (e) => {
-      const t = e.target;
-      if (t && t.closest && t.closest('button, a, input, textarea, select')) return;
-      setOpen(card.dataset.open !== '1');
+    function beginRuleDrag(e) {
+      _dragRuleIndex = idx;
+      try {
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', String(idx));
+          if (typeof e.dataTransfer.setDragImage === 'function') {
+            e.dataTransfer.setDragImage(card, 20, 20);
+          }
+        }
+      } catch (err) {}
+      card.classList.add('is-dragging');
+    }
+
+    card.setAttribute('draggable', 'true');
+
+    /* старт визуального захвата */
+    card.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button, a, input, textarea, select, label')) return;
+      card.classList.add('is-dragging');
     });
+
+    /* старт drag */
+    card.addEventListener('dragstart', (e) => {
+      const t = e.target;
+
+      if (t.closest('button, a, input, textarea, select, label')) {
+        return;
+      }
+
+      beginRuleDrag(e);
+    });
+
+    /* окончание drag */
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+    });
+
+    /* подстраховка */
+    card.addEventListener('mouseup', () => {
+      card.classList.remove('is-dragging');
+    });
+
+
+    card.addEventListener('dragover', (e) => {
+      if (_dragRuleIndex === null) return;
+      e.preventDefault();
+      try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } catch (err) {}
+      const rect = card.getBoundingClientRect();
+      const isAfter = e.clientY > rect.top + rect.height / 2;
+      const position = isAfter ? 'after' : 'before';
+      placeDragPlaceholder(card, position);
+      setDropIndicator(card, position);
+    });
+
+    card.addEventListener('dragleave', (e) => {
+      if (_dragRuleIndex === null) return;
+      const rel = e.relatedTarget;
+      if (rel && card.contains(rel)) return;
+      card.classList.remove('is-drop-target');
+      card.classList.remove('is-drop-before');
+      card.classList.remove('is-drop-after');
+    });
+
+    card.addEventListener('drop', (e) => {
+      if (_dragRuleIndex === null) return;
+      e.preventDefault();
+      const fromIdx = _dragRuleIndex;
+      let baseIdx = getPlaceholderIndex();
+      if (!Number.isInteger(baseIdx)) baseIdx = idx;
+      _dragRuleIndex = null;
+      clearRuleDragState();
+      removeDragPlaceholder(true);
+      if (!_routingModel || !Array.isArray(_routingModel.rules)) return;
+      if (!Number.isInteger(baseIdx)) return;
+      if (fromIdx === baseIdx) return;
+      const target = fromIdx < baseIdx ? baseIdx - 1 : baseIdx;
+      moveRuleToIndex(fromIdx, target);
+    });
+
+    card.addEventListener('dragend', () => {
+      _dragRuleIndex = null;
+      clearRuleDragState();
+      removeDragPlaceholder(false);
+    });
+
+    setOpen(_openRuleSet.has(rule));
+
+    card.querySelectorAll('button, a, input, textarea, select')
+      .forEach(el => {
+        el.addEventListener('click', e => e.stopPropagation());
+      });
 
     return card;
   }
@@ -1523,6 +1870,145 @@ function closeHelp() {
     if (geoEl) geoEl.textContent = formatGeoSummary(_rulesCache);
   }
 
+  function moveRuleToIndex(fromIdx, toIdx) {
+    if (!_routingModel || !Array.isArray(_routingModel.rules)) return;
+    const rules = _routingModel.rules;
+    const total = rules.length;
+    if (!Number.isInteger(fromIdx) || !Number.isInteger(toIdx)) return;
+    if (fromIdx < 0 || fromIdx >= total) return;
+    const clamped = Math.max(0, Math.min(toIdx, total - 1));
+    if (fromIdx === clamped) return;
+    const [item] = rules.splice(fromIdx, 1);
+    const maxIdx = rules.length;
+    const insertAt = Math.max(0, Math.min(clamped, maxIdx));
+    rules.splice(insertAt, 0, item);
+    _rulePulseIndex = insertAt;
+    markRoutingDirty(true);
+    renderRules(true);
+  }
+
+  function pulseRuleCard(idx) {
+    if (!Number.isInteger(idx)) return;
+    const listEl = $(IDS.rulesList);
+    if (!listEl) return;
+    const card = Array.from(listEl.children || []).find((el) => {
+      if (!el || !el.classList || !el.classList.contains('routing-rule-card')) return false;
+      return Number(el.dataset.idx) === idx;
+    });
+    if (!card) return;
+    card.classList.remove('is-drop-pulse');
+    void card.offsetWidth;
+    card.classList.add('is-drop-pulse');
+    setTimeout(() => {
+      try { card.classList.remove('is-drop-pulse'); } catch (e) {}
+    }, 350);
+  }
+
+  function ensureDragPlaceholder() {
+    if (_dragPlaceholder) return _dragPlaceholder;
+    const ph = document.createElement('div');
+    ph.className = 'routing-rule-placeholder';
+    ph.addEventListener('dragover', (e) => {
+      if (_dragRuleIndex === null) return;
+      e.preventDefault();
+      try { if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } catch (err) {}
+    });
+    ph.addEventListener('drop', (e) => {
+      if (_dragRuleIndex === null) return;
+      e.preventDefault();
+      const fromIdx = _dragRuleIndex;
+      const baseIdx = getPlaceholderIndex();
+      _dragRuleIndex = null;
+      clearRuleDragState();
+      removeDragPlaceholder(true);
+      if (!_routingModel || !Array.isArray(_routingModel.rules)) return;
+      if (!Number.isInteger(baseIdx)) return;
+      if (fromIdx === baseIdx) return;
+      const target = fromIdx < baseIdx ? baseIdx - 1 : baseIdx;
+      moveRuleToIndex(fromIdx, target);
+    });
+    _dragPlaceholder = ph;
+    return ph;
+  }
+
+  function placeDragPlaceholder(target, position) {
+    const listEl = $(IDS.rulesList);
+    if (!listEl || !target) return;
+    const ph = ensureDragPlaceholder();
+    if (position === 'after') {
+      listEl.insertBefore(ph, target.nextSibling);
+    } else {
+      listEl.insertBefore(ph, target);
+    }
+  }
+
+  function clearDropIndicators() {
+    if (_dragOverCard && _dragOverCard.classList) {
+      _dragOverCard.classList.remove('is-drop-target');
+      _dragOverCard.classList.remove('is-drop-before');
+      _dragOverCard.classList.remove('is-drop-after');
+    }
+    _dragOverCard = null;
+    _dragOverPos = null;
+  }
+
+  function setDropIndicator(card, position) {
+    if (!card || !card.classList) return;
+    if (_dragOverCard === card && _dragOverPos === position) return;
+    clearDropIndicators();
+    _dragOverCard = card;
+    _dragOverPos = position;
+    card.classList.add('is-drop-target');
+    card.classList.add(position === 'after' ? 'is-drop-after' : 'is-drop-before');
+  }
+
+  function removeDragPlaceholder(collapse) {
+    if (!_dragPlaceholder) return;
+    const ph = _dragPlaceholder;
+    _dragPlaceholder = null;
+    if (!ph.parentNode) return;
+    if (!collapse) {
+      ph.parentNode.removeChild(ph);
+      return;
+    }
+    const height = ph.offsetHeight || 12;
+    ph.style.height = height + 'px';
+    ph.style.opacity = '1';
+    requestAnimationFrame(() => {
+      ph.classList.add('is-collapsing');
+      ph.style.height = '0px';
+      ph.style.margin = '0';
+      ph.style.opacity = '0';
+    });
+    setTimeout(() => {
+      try { ph.parentNode && ph.parentNode.removeChild(ph); } catch (e) {}
+    }, 220);
+  }
+
+  function getPlaceholderIndex() {
+    const listEl = $(IDS.rulesList);
+    if (!listEl || !_dragPlaceholder) return null;
+    let idx = 0;
+    const children = Array.from(listEl.children || []);
+    for (const child of children) {
+      if (child === _dragPlaceholder) return idx;
+      if (child && child.classList && child.classList.contains('routing-rule-card')) idx += 1;
+    }
+    return null;
+  }
+
+  function clearRuleDragState() {
+    const listEl = $(IDS.rulesList);
+    if (!listEl) return;
+    Array.from(listEl.children || []).forEach((card) => {
+      card.classList.remove('is-dragging');
+      card.classList.remove('is-drop-target');
+      card.classList.remove('is-drop-before');
+      card.classList.remove('is-drop-after');
+    });
+    clearDropIndicators();
+  }
+
   function applyRulesFilter() {
     const listEl = $(IDS.rulesList);
     if (!listEl) return;
@@ -1609,6 +2095,10 @@ function closeHelp() {
 
     recalcRuleStats();
     applyRulesFilter();
+    if (Number.isInteger(_rulePulseIndex)) {
+      pulseRuleCard(_rulePulseIndex);
+      _rulePulseIndex = null;
+    }
   }
 
   function scheduleRulesRender(force) {
@@ -1732,41 +2222,9 @@ function closeHelp() {
   }
 
   const DAT_PREF_KEY = 'xkeen-routing-dat-v1';
-  const DAT_MAP = {
-    geosite: {
-      filename: 'geosite.dat',
-      dir: IDS.datGeositeDir,
-      name: IDS.datGeositeName,
-      url: IDS.datGeositeUrl,
-      meta: IDS.datGeositeMeta,
-      upload: IDS.datGeositeUpload,
-      download: IDS.datGeositeDownload,
-      update: IDS.datGeositeUpdate,
-      file: IDS.datGeositeFile,
-    },
-    geoip: {
-      filename: 'geoip.dat',
-      dir: IDS.datGeoipDir,
-      name: IDS.datGeoipName,
-      url: IDS.datGeoipUrl,
-      meta: IDS.datGeoipMeta,
-      upload: IDS.datGeoipUpload,
-      download: IDS.datGeoipDownload,
-      update: IDS.datGeoipUpdate,
-      file: IDS.datGeoipFile,
-    },
-  };
-
-  function guessDatDir() {
-    const rf = (window.XKEEN_FILES && window.XKEEN_FILES.routing) ? String(window.XKEEN_FILES.routing) : '';
-    let base = '';
-    if (rf && rf.includes('/')) {
-      const dir = rf.slice(0, rf.lastIndexOf('/'));
-      base = dir.endsWith('/configs') ? dir.slice(0, -('/configs'.length)) : dir;
-    }
-    if (!base) base = '/opt/etc/xray';
-    return base.replace(/\/+$/, '');
-  }
+  const DAT_BASE_DIR = '/opt/etc/xray/dat';
+  let _datFiles = [];
+  let _datSelected = '';
 
   function readDatPrefs() {
     try {
@@ -1780,33 +2238,13 @@ function closeHelp() {
     try { localStorage.setItem(DAT_PREF_KEY, JSON.stringify(prefs || {})); } catch (e) {}
   }
 
-  function initDatInputs() {
+  function loadDatPrefs() {
     const prefs = readDatPrefs();
-    Object.keys(DAT_MAP).forEach((kind) => {
-      const cfg = DAT_MAP[kind];
-      const dirEl = $(cfg.dir);
-      const nameEl = $(cfg.name);
-      const urlEl = $(cfg.url);
-      if (dirEl) dirEl.value = String((prefs[kind] && prefs[kind].dir) || guessDatDir());
-      if (nameEl) nameEl.value = String((prefs[kind] && prefs[kind].name) || cfg.filename);
-      if (urlEl) urlEl.value = String((prefs[kind] && prefs[kind].url) || '');
-    });
+    _datSelected = String(prefs.selectedFile || '').trim();
   }
 
   function persistDatPrefs() {
-    const prefs = readDatPrefs();
-    Object.keys(DAT_MAP).forEach((kind) => {
-      const cfg = DAT_MAP[kind];
-      const dirEl = $(cfg.dir);
-      const nameEl = $(cfg.name);
-      const urlEl = $(cfg.url);
-      prefs[kind] = {
-        dir: dirEl ? String(dirEl.value || '').trim() : '',
-        name: nameEl ? String(nameEl.value || '').trim() : '',
-        url: urlEl ? String(urlEl.value || '').trim() : '',
-      };
-    });
-    writeDatPrefs(prefs);
+    writeDatPrefs({ selectedFile: _datSelected });
   }
 
   function fmtBytes(n) {
@@ -1837,285 +2275,127 @@ function closeHelp() {
     if (el) el.textContent = String(message || '');
     if (message) toast(message, !!isError);
   }
-
-  function datGetField(kind, key) {
-    const cfg = DAT_MAP[kind];
-    if (!cfg) return '';
-    const el = $(cfg[key]);
-    return el ? String(el.value || '').trim() : '';
+  function detectDatKind(name) {
+    const n = String(name || '').toLowerCase();
+    if (n.includes('geosite')) return 'GeoSite';
+    if (n.includes('geoip')) return 'GeoIP';
+    return 'Другое';
   }
 
-  function datBuildPath(kind) {
-    const cfg = DAT_MAP[kind];
-    if (!cfg) return '';
-    const dir = datGetField(kind, 'dir');
-    const name = datGetField(kind, 'name');
-    const dirClean = String(dir || '').trim();
-    const nameClean = String(name || '').trim();
-    if (dirClean && dirClean.toLowerCase().endsWith('.dat') && !nameClean) {
-      return dirClean;
+  function updateDatSelectedMeta() {
+    const kindEl = $(IDS.datSelectedKind);
+    const metaEl = $(IDS.datSelectedMeta);
+    const item = _datFiles.find((f) => f.name === _datSelected);
+    if (!item) {
+      if (kindEl) kindEl.textContent = '—';
+      if (metaEl) metaEl.textContent = '—';
+      return;
     }
-    if (!dirClean) return nameClean;
-    if (!nameClean) return dirClean;
-    return dirClean.replace(/\/+$/, '') + '/' + nameClean;
+    if (kindEl) kindEl.textContent = detectDatKind(item.name);
+    if (metaEl) metaEl.textContent = fmtBytes(item.size) + ' · ' + fmtTs(item.mtime);
   }
 
-  async function refreshDatStatus() {
-    const kinds = Object.keys(DAT_MAP);
-    const paths = [];
-    const kindsChecked = [];
-    kinds.forEach((k) => {
-      const path = datBuildPath(k);
-      const metaEl = $(DAT_MAP[k].meta);
-      if (!path) {
-        if (metaEl) metaEl.textContent = 'путь не задан';
-        return;
-      }
-      kindsChecked.push(k);
-      paths.push(path);
+  function updateDatSelectOptions() {
+    const select = $(IDS.datViewSelect);
+    if (!select) return;
+    select.innerHTML = '';
+    if (!_datFiles.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'DAT-файлы не найдены';
+      opt.disabled = true;
+      opt.selected = true;
+      select.appendChild(opt);
+      _datSelected = '';
+      updateDatSelectedMeta();
+      persistDatPrefs();
+      return;
+    }
+    _datFiles.forEach((file) => {
+      const opt = document.createElement('option');
+      opt.value = file.name;
+      opt.textContent = file.name;
+      select.appendChild(opt);
     });
-    if (!paths.length) return;
+    if (!_datSelected || !_datFiles.some((f) => f.name === _datSelected)) {
+      _datSelected = _datFiles[0].name;
+    }
+    select.value = _datSelected;
+    updateDatSelectedMeta();
+    persistDatPrefs();
+  }
+
+  async function refreshDatList() {
+    const qs = new URLSearchParams({ target: 'local', path: DAT_BASE_DIR });
     try {
-      const res = await fetch('/api/fs/stat-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: 'local', paths }),
-      });
+      const res = await fetch('/api/fs/list?' + qs.toString());
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data || !data.ok) {
         const msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-        setDatStatus('Не удалось получить статусы DAT: ' + msg, true);
+        setDatStatus('Не удалось получить список DAT: ' + msg, true);
         return;
       }
       const items = Array.isArray(data.items) ? data.items : [];
-      items.forEach((item, i) => {
-        const kind = kindsChecked[i];
-        const metaEl = $(DAT_MAP[kind].meta);
-        if (!metaEl) return;
-        if (!item || item.error === 'forbidden') {
-          metaEl.textContent = 'нет доступа';
-          return;
-        }
-        if (!item.exists) {
-          metaEl.textContent = 'нет файла';
-          return;
-        }
-        if (item.type && item.type !== 'file') {
-          metaEl.textContent = 'не файл';
-          return;
-        }
-        metaEl.textContent = fmtBytes(item.size) + ' · ' + fmtTs(item.mtime);
-      });
+      _datFiles = items
+        .filter((item) => item && item.type === 'file' && /\.dat$/i.test(String(item.name || '')))
+        .map((item) => ({
+          name: String(item.name || ''),
+          size: Number(item.size || 0),
+          mtime: Number(item.mtime || 0),
+        }))
+        .filter((item) => item.name);
+      _datFiles.sort((a, b) => a.name.localeCompare(b.name));
+      updateDatSelectOptions();
+      setDatStatus(_datFiles.length ? ('Найдено dat-файлов: ' + _datFiles.length) : 'DAT-файлы не найдены.', false);
     } catch (e) {
-      setDatStatus('Ошибка получения статуса DAT.', true);
-    }
-  }
-
-  async function confirmOverwrite(path) {
-    const message = 'Файл уже существует. Перезаписать?\n' + String(path || '');
-    try {
-      if (window.XKeen && window.XKeen.ui && typeof window.XKeen.ui.confirm === 'function') {
-        return await window.XKeen.ui.confirm({
-          title: 'Перезаписать файл',
-          message,
-          okText: 'Перезаписать',
-          cancelText: 'Отмена',
-          danger: true,
-        });
-      }
-    } catch (e) {}
-    try { return window.confirm(message); } catch (e) {}
-    return false;
-  }
-
-  async function uploadDat(kind, file, overwrite) {
-    const path = datBuildPath(kind);
-    if (!path) {
-      setDatStatus('Укажи папку и имя для ' + kind + '.dat', true);
-      return;
-    }
-    const form = new FormData();
-    form.append('file', file);
-    const qs = new URLSearchParams({
-      target: 'local',
-      path,
-      overwrite: overwrite ? '1' : '0',
-    });
-    try {
-      const res = await fetch('/api/fs/upload?' + qs.toString(), { method: 'POST', body: form });
-      let data = null;
-      try { data = await res.json(); } catch (e) {}
-      if (res.status === 409 && !overwrite) {
-        const ok = await confirmOverwrite(path);
-        if (ok) return uploadDat(kind, file, true);
-        return;
-      }
-      if (!res.ok || !data || !data.ok) {
-        const msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-        setDatStatus('Ошибка загрузки DAT: ' + msg, true);
-        return;
-      }
-      setDatStatus('DAT-файл обновлён: ' + path, false);
-      refreshDatStatus();
-    } catch (e) {
-      setDatStatus('Ошибка загрузки DAT.', true);
-    }
-  }
-
-  async function downloadDat(kind) {
-    const path = datBuildPath(kind);
-    if (!path) {
-      setDatStatus('Укажи папку и имя для ' + kind + '.dat', true);
-      return;
-    }
-    const qs = new URLSearchParams({ target: 'local', path });
-    try {
-      const res = await fetch('/api/fs/download?' + qs.toString());
-      if (!res.ok) {
-        let data = null;
-        try { data = await res.json(); } catch (e) {}
-        const msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-        setDatStatus('Ошибка скачивания DAT: ' + msg, true);
-        return;
-      }
-      const blob = await res.blob();
-      const fname = path.split('/').pop() || (kind + '.dat');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fname;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      setDatStatus('DAT-файл скачан: ' + fname, false);
-    } catch (e) {
-      setDatStatus('Ошибка скачивания DAT.', true);
-    }
-  }
-
-  async function updateDatFromUrl(kind) {
-    const path = datBuildPath(kind);
-    const url = datGetField(kind, 'url');
-    if (!path) {
-      setDatStatus('Укажи папку и имя для ' + kind + '.dat', true);
-      return;
-    }
-    if (!url) {
-      setDatStatus('Укажи URL для ' + kind + '.dat', true);
-      return;
-    }
-    try {
-      const res = await fetch('/api/routing/dat/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, url, kind }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data || !data.ok) {
-        const msg = (data && data.error) ? data.error : ('HTTP ' + res.status);
-        setDatStatus('Ошибка обновления DAT: ' + msg, true);
-        return;
-      }
-      setDatStatus('DAT-файл обновлён: ' + path, false);
-      refreshDatStatus();
-    } catch (e) {
-      setDatStatus('Ошибка обновления DAT.', true);
+      setDatStatus('Ошибка получения списка DAT.', true);
     }
   }
 
   function wireDatUI() {
-    initDatInputs();
-    persistDatPrefs();
+    loadDatPrefs();
+    const viewSelect = $(IDS.datViewSelect);
 
-    Object.keys(DAT_MAP).forEach((kind) => {
-      const cfg = DAT_MAP[kind];
-      const dirEl = $(cfg.dir);
-      const nameEl = $(cfg.name);
-      const urlEl = $(cfg.url);
-      const uploadBtn = $(cfg.upload);
-      const downloadBtn = $(cfg.download);
-      const updateBtn = $(cfg.update);
-      const fileInput = $(cfg.file);
-
-      if (dirEl && (!dirEl.dataset || dirEl.dataset.xkeenWired !== '1')) {
-        dirEl.addEventListener('change', persistDatPrefs);
-        dirEl.addEventListener('blur', persistDatPrefs);
-        if (dirEl.dataset) dirEl.dataset.xkeenWired = '1';
-      }
-      if (nameEl && (!nameEl.dataset || nameEl.dataset.xkeenWired !== '1')) {
-        nameEl.addEventListener('change', persistDatPrefs);
-        nameEl.addEventListener('blur', persistDatPrefs);
-        if (nameEl.dataset) nameEl.dataset.xkeenWired = '1';
-      }
-      if (urlEl && (!urlEl.dataset || urlEl.dataset.xkeenWired !== '1')) {
-        urlEl.addEventListener('change', persistDatPrefs);
-        urlEl.addEventListener('blur', persistDatPrefs);
-        if (urlEl.dataset) urlEl.dataset.xkeenWired = '1';
-      }
-
-      if (uploadBtn && (!uploadBtn.dataset || uploadBtn.dataset.xkeenWired !== '1')) {
-        uploadBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          if (fileInput) {
-            fileInput.value = '';
-            fileInput.click();
-          }
-        });
-        if (uploadBtn.dataset) uploadBtn.dataset.xkeenWired = '1';
-      }
-
-      if (fileInput && (!fileInput.dataset || fileInput.dataset.xkeenWired !== '1')) {
-        fileInput.addEventListener('change', () => {
-          const f = fileInput.files && fileInput.files[0];
-          if (!f) return;
-          if (nameEl) {
-            const current = String(nameEl.value || '').trim();
-            const defName = cfg.filename;
-            if (!current || current === defName) {
-              nameEl.value = f.name || defName;
-              persistDatPrefs();
-            }
-          }
-          uploadDat(kind, f, false);
-        });
-        if (fileInput.dataset) fileInput.dataset.xkeenWired = '1';
-      }
-
-      if (downloadBtn && (!downloadBtn.dataset || downloadBtn.dataset.xkeenWired !== '1')) {
-        downloadBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          downloadDat(kind);
-        });
-        if (downloadBtn.dataset) downloadBtn.dataset.xkeenWired = '1';
-      }
-
-      if (updateBtn && (!updateBtn.dataset || updateBtn.dataset.xkeenWired !== '1')) {
-        updateBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          updateDatFromUrl(kind);
-        });
-        if (updateBtn.dataset) updateBtn.dataset.xkeenWired = '1';
-      }
-    });
+    if (viewSelect && (!viewSelect.dataset || viewSelect.dataset.xkeenWired !== '1')) {
+      viewSelect.addEventListener('change', () => {
+        _datSelected = String(viewSelect.value || '').trim();
+        updateDatSelectedMeta();
+        persistDatPrefs();
+      });
+      if (viewSelect.dataset) viewSelect.dataset.xkeenWired = '1';
+    }
 
     const refreshBtn = $(IDS.datRefresh);
     if (refreshBtn && (!refreshBtn.dataset || refreshBtn.dataset.xkeenWired !== '1')) {
       refreshBtn.addEventListener('click', (e) => {
         e.preventDefault();
-        refreshDatStatus();
+        refreshDatList();
       });
       if (refreshBtn.dataset) refreshBtn.dataset.xkeenWired = '1';
     }
 
-    refreshDatStatus();
+    refreshDatList();
+  }
+
+  // Backward-compatible alias (legacy callers).
+  function refreshDatStatus() {
+    return refreshDatList();
   }
 
   function wireRoutingHelpButtons() {
     if (_routingHelpWired) return;
     document.addEventListener('click', (e) => {
-      const btn = e.target && e.target.closest ? e.target.closest('.routing-help-btn') : null;
+      const btn = e.target && e.target.classList && e.target.classList.contains('routing-help-btn') ? e.target : null;
       if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const key = btn.dataset ? btn.dataset.doc : '';
+      openFieldHelp(key);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      const btn = e.target && e.target.classList && e.target.classList.contains('routing-help-btn') ? e.target : null;
+      if (!btn) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       e.stopPropagation();
       const key = btn.dataset ? btn.dataset.doc : '';
@@ -2207,7 +2487,52 @@ function closeHelp() {
     }
 
     wireCollapse(IDS.rulesHeader, IDS.rulesBody, IDS.rulesArrow, renderRules);
-    wireCollapse(IDS.datHeader, IDS.datBody, IDS.datArrow, refreshDatStatus);
+    wireCollapse(IDS.datHeader, IDS.datBody, IDS.datArrow, refreshDatList);
+
+    const rulesList = $(IDS.rulesList);
+    if (rulesList && (!rulesList.dataset || rulesList.dataset.xkeenDragWired !== '1')) {
+      rulesList.addEventListener('dragover', (e) => {
+        if (_dragRuleIndex === null) return;
+        const target = e.target && e.target.closest ? e.target.closest('.routing-rule-card, .routing-rule-placeholder') : null;
+        if (target) return;
+        e.preventDefault();
+        const cards = Array.from(rulesList.children || []).filter((el) => el.classList && el.classList.contains('routing-rule-card'));
+        if (!cards.length) return;
+        let placed = false;
+        for (const card of cards) {
+          const rect = card.getBoundingClientRect();
+          if (e.clientY < rect.top + rect.height / 2) {
+            placeDragPlaceholder(card, 'before');
+            setDropIndicator(card, 'before');
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          const last = cards[cards.length - 1];
+          placeDragPlaceholder(last, 'after');
+          setDropIndicator(last, 'after');
+        }
+      });
+
+      rulesList.addEventListener('drop', (e) => {
+        if (_dragRuleIndex === null) return;
+        const target = e.target && e.target.closest ? e.target.closest('.routing-rule-card, .routing-rule-placeholder') : null;
+        if (target) return;
+        e.preventDefault();
+        const fromIdx = _dragRuleIndex;
+        const baseIdx = getPlaceholderIndex();
+        _dragRuleIndex = null;
+        clearRuleDragState();
+        removeDragPlaceholder(true);
+        if (!_routingModel || !Array.isArray(_routingModel.rules)) return;
+        if (!Number.isInteger(baseIdx)) return;
+        if (fromIdx === baseIdx) return;
+        const targetIdx = fromIdx < baseIdx ? baseIdx - 1 : baseIdx;
+        moveRuleToIndex(fromIdx, targetIdx);
+      });
+      if (rulesList.dataset) rulesList.dataset.xkeenDragWired = '1';
+    }
 
     wireDatUI();
   }

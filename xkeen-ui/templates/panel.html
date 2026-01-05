@@ -22,8 +22,8 @@
   <script>
     window.XKeen = window.XKeen || {};
     window.XKeen.env = window.XKeen.env || {};
-    window.XKeen.env.panelSectionsWhitelist = {{ panel_sections_whitelist|tojson }};
-    window.XKeen.env.devtoolsSectionsWhitelist = {{ devtools_sections_whitelist|tojson }};
+    window.XKeen.env.panelSectionsWhitelist = JSON.parse('{{ panel_sections_whitelist|tojson }}');
+    window.XKeen.env.devtoolsSectionsWhitelist = JSON.parse('{{ devtools_sections_whitelist|tojson }}');
   </script>
   <script src="{{ url_for('static', filename='js/ui/sections.js', v='20260101c') }}"></script>
 <!-- CodeMirror & JSON lint -->
@@ -216,82 +216,37 @@
           </div>
 
           <div id="routing-dat-body">
-            <p class="xk-card-desc">Хранилища GeoIP/GeoSite используются правилами <code>geoip:</code> и <code>geosite:</code>. Здесь можно быстро обновить и заменить DAT-файлы.</p>
+            <p class="xk-card-desc">Хранилища GeoIP/GeoSite используются правилами <code>geoip:</code> и <code>geosite:</code>. Здесь можно выбрать DAT-файл для просмотра (функционал управления добавим позже).</p>
 
             <div class="routing-dat-toolbar">
-              <button id="routing-dat-refresh-btn" class="btn-secondary" type="button">⟳ Обновить статусы</button>
+              <button id="routing-dat-refresh-btn" class="btn-secondary" type="button">⟳ Обновить список</button>
               <div id="routing-dat-status" class="status"></div>
             </div>
 
             <div class="routing-dat-grid">
-              <div class="routing-dat-item" data-kind="geosite">
+              <div class="routing-dat-item routing-dat-combined" data-kind="combined">
                 <div class="routing-dat-head">
                   <div class="routing-dat-title">
-                    <span class="routing-dat-name">GeoSite</span>
-                    <span class="routing-dat-file">geosite.dat</span>
+                    <span class="routing-dat-name">GeoSite / GeoIP</span>
+                    <span class="routing-dat-file">/opt/etc/xray/dat</span>
                   </div>
-                  <div class="routing-dat-meta" id="routing-dat-geosite-meta">—</div>
                 </div>
 
-                <label class="routing-dat-field">
-                  <span>Папка</span>
-                  <input type="text" id="routing-dat-geosite-dir" class="routing-dat-input" spellcheck="false">
-                </label>
-                <label class="routing-dat-field">
-                  <span>Имя файла</span>
-                  <input type="text" id="routing-dat-geosite-name" class="routing-dat-input" spellcheck="false">
-                </label>
-                <label class="routing-dat-field">
-                  <span>URL</span>
-                  <input type="url" id="routing-dat-geosite-url" class="routing-dat-input" placeholder="https://example.com/geosite.dat" spellcheck="false">
-                </label>
-
-                <div class="routing-dat-actions">
-                  <button id="routing-dat-geosite-upload-btn" class="btn-secondary" type="button">⬆️ Загрузить</button>
-                  <button id="routing-dat-geosite-update-btn" class="btn-secondary" type="button">🌐 Обновить</button>
-                  <button id="routing-dat-geosite-download-btn" class="btn-secondary" type="button">⬇️ Скачать</button>
+                <div class="routing-dat-form">
+                  <label class="routing-dat-field">
+                    <span>Файл для просмотра</span>
+                    <select id="routing-dat-view-select" class="routing-dat-select"></select>
+                  </label>
+                  <div class="routing-dat-selected">
+                    <span class="routing-dat-chip" id="routing-dat-selected-kind">—</span>
+                    <span id="routing-dat-selected-meta">—</span>
+                  </div>
                 </div>
+
                 <div class="routing-dat-actions routing-dat-actions-muted">
                   <button class="btn-secondary" type="button" disabled>👁 Содержимое (скоро)</button>
                   <button class="btn-secondary" type="button" disabled>➕ В routing (скоро)</button>
                 </div>
-
-                <input type="file" id="routing-dat-geosite-file" accept=".dat,application/octet-stream" style="display:none">
-              </div>
-
-              <div class="routing-dat-item" data-kind="geoip">
-                <div class="routing-dat-head">
-                  <div class="routing-dat-title">
-                    <span class="routing-dat-name">GeoIP</span>
-                    <span class="routing-dat-file">geoip.dat</span>
-                  </div>
-                  <div class="routing-dat-meta" id="routing-dat-geoip-meta">—</div>
-                </div>
-
-                <label class="routing-dat-field">
-                  <span>Папка</span>
-                  <input type="text" id="routing-dat-geoip-dir" class="routing-dat-input" spellcheck="false">
-                </label>
-                <label class="routing-dat-field">
-                  <span>Имя файла</span>
-                  <input type="text" id="routing-dat-geoip-name" class="routing-dat-input" spellcheck="false">
-                </label>
-                <label class="routing-dat-field">
-                  <span>URL</span>
-                  <input type="url" id="routing-dat-geoip-url" class="routing-dat-input" placeholder="https://example.com/geoip.dat" spellcheck="false">
-                </label>
-
-                <div class="routing-dat-actions">
-                  <button id="routing-dat-geoip-upload-btn" class="btn-secondary" type="button">⬆️ Загрузить</button>
-                  <button id="routing-dat-geoip-update-btn" class="btn-secondary" type="button">🌐 Обновить</button>
-                  <button id="routing-dat-geoip-download-btn" class="btn-secondary" type="button">⬇️ Скачать</button>
-                </div>
-                <div class="routing-dat-actions routing-dat-actions-muted">
-                  <button class="btn-secondary" type="button" disabled>👁 Содержимое (скоро)</button>
-                  <button class="btn-secondary" type="button" disabled>➕ В routing (скоро)</button>
-                </div>
-
-                <input type="file" id="routing-dat-geoip-file" accept=".dat,application/octet-stream" style="display:none">
               </div>
             </div>
           </div>
